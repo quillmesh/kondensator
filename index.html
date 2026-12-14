@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kondensator laden</title>
+<meta name="claude:search" content="Interaktive Simulation zum Laden und Entladen eines Plattenkondensators an Gleichspannung, mit und ohne Vorwiderstand. Elektronen wandern sichtbar durch die Leitungen, die eine Platte verarmt (positiv), die andere wird angereichert (negativ); Spannung u_C, Ladestrom, Ladung und elektrische Feldstärke E = U/l werden live angezeigt und als Lade-Kurve geplottet. Solarized-Farben im Stil einer Elektrotechnik-Lernsimulation.">
+<style>
+/* VOICE: sachlich, Unterrichts-Simulation, wie die Kirchhoff-Simulation des Projekts
+   IDEA: Tafelskizze des Plattenkondensators, die lebendig wird
+   PICTURE: Schaltung mit wandernden Elektronen, Ladungen auf den Platten, Feldlinien
+   COLOUR/TYPE: Solarized; Elektronen violett, Elektronenlöcher rot, Feld gelb, Spannung blau, Strom orange
+   LAYOUT: Tabs, Schaltung gross, Regler, Messwerte, Lade-Kurve */
+:root{--bg:#fdf6e3;--panel:#eee8d5;--text:#657b83;--bold:#073642;--border:#93a1a1;--primary:#268bd2;
+ --volt:#268bd2;--curr:#cb4b16;--el:#6c71c4;--ion:#dc322f;--field:#b58900;--ok:#859900;--eqbg:#073642;--eqtext:#93a1a1}
+[data-theme="dark"]{--bg:#002b36;--panel:#073642;--text:#839496;--bold:#93a1a1;--border:#586e75;--primary:#2aa198;--eqbg:#001e26;--eqtext:#93a1a1}
+*{box-sizing:border-box;min-width:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;margin:0;padding:12px;background:var(--bg);color:var(--text);transition:background .3s,color .3s;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body data-theme="dark">
+<style>
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:2px solid var(--border);padding-bottom:6px;margin-bottom:12px;max-width:920px;margin-inline:auto}
+h1{margin:0;color:var(--bold);font-size:1.25rem}
+.sub{font-size:.75rem}
+.btn,.tab-btn{background:var(--panel);color:var(--bold);border:1px solid var(--border);padding:8px 14px;border-radius:4px;cursor:pointer;font-weight:bold;font-size:.9rem;min-height:40px}
+.btn.on,.tab-btn.active{background:var(--primary);color:#fff;border-color:var(--primary)}
+.btn:focus-visible,.tab-btn:focus-visible,input:focus-visible{outline:2px solid var(--field);outline-offset:2px}
+.main{display:flex;flex-direction:column;gap:10px;max-width:920px;margin:0 auto}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:8px}
+.view{background:var(--bg);border:1px solid var(--border);border-radius:4px}
+#circ{width:100%;display:block;user-select:none}
+#circ .clk{cursor:pointer;text-decoration:underline dashed}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 18px;padding:6px 4px}
+.ctl label{display:flex;justify-content:space-between;font-weight:bold;color:var(--bold);font-size:.85rem}
+.ctl input[type=range]{width:100%;height:32px;accent-color:var(--primary)}
+.chk{display:flex;align-items:center;gap:6px;font-size:.85rem;color:var(--bold);font-weight:bold}
+.chk input{width:20px;height:20px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.8rem;padding:4px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.dot{width:14px;height:14px;border-radius:50%;display:inline-grid;place-items:center;color:#fff;font-size:11px;font-weight:bold;line-height:1}
+</style>
+<header>
+  <div><h1>Kondensator laden</h1><div class="sub" id="hint">Schalter auf „Laden“ stellen und beobachten, wie die Elektronen wandern</div></div>
+  <button class="btn" onclick="toggleTheme()">Dark / Light</button>
+</header>
+
+<div class="main">
+  <div class="row">
+    <button class="tab-btn active" id="tab0" onclick="setTab(0)">1. Ohne Widerstand</button>
+    <button class="tab-btn" id="tab1" onclick="setTab(1)">2. Mit Widerstand</button>
+  </div>
+
+  <div class="card">
+    <div class="row" style="margin-bottom:8px">
+      <button class="btn" id="bCharge" onclick="setSwitch('charge')">Laden</button>
+      <button class="btn" id="bOpen" onclick="setSwitch('open')">Schalter offen</button>
+      <button class="btn" id="bDis" onclick="setSwitch('discharge')">Entladen</button>
+      <button class="btn" onclick="reset()">Zurücksetzen</button>
+      <label class="chk" style="margin-left:auto"><input type="checkbox" id="techI" checked> technische Stromrichtung</label>
+    </div>
+    <div class="view"><svg id="circ" viewBox="0 0 720 500"></svg></div>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--el)">−</i> Elektron (Überschuss)</span>
+      <span><i class="dot" style="background:var(--ion)">+</i> Elektronenloch (Mangel)</span>
+      <span><i class="dot" style="background:var(--el);box-shadow:0 0 0 4px rgba(108,113,196,.4)">−</i> wanderndes Elektron</span>
+      <span><i style="width:22px;height:3px;background:var(--field)"></i> Feldlinie (Dichte ∝ E)</span>
+      <span><i style="width:22px;height:3px;background:var(--curr)"></i> Strom I (technisch: + → −)</span>
+    </div>
+    <div class="ctl">
+      <div><label for="sU">Quellenspannung U₀ <button class="val" id="vU" onclick="openEdit('U')"></button></label><input type="range" id="sU" min="1" max="24" step="1" value="12"></div>
+      <div id="wrapR"><label for="sR">Widerstand R <button class="val" id="vR" onclick="openEdit('R')"></button></label><input type="range" id="sR" min="0" max="700" step="1"></div>
+      <div><label for="sC">Kapazität C <button class="val" id="vC" onclick="openEdit('C')"></button></label><input type="range" id="sC" min="0" max="700" step="1"></div>
+    </div>
+    <div class="sub" style="padding:0 4px 4px">Tipp: Auf einen Wert klicken (auch U₀ und R in der Schaltung), um ihn genau einzugeben – R von 1 Ω bis 10 MΩ, C von 1 nF bis 10 mF.</div>
+  </div>
+</div>
+
+<div class="ov" id="ov" onclick="if(event.target===this)closeEdit()">
+  <form class="modal" id="mform">
+    <h3 id="mTitle">Wert eingeben</h3>
+    <div class="row"><input type="number" id="mVal" step="any" inputmode="decimal" required><select id="mUnit"></select></div>
+    <div class="sub" id="mHint" style="margin-top:6px"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button type="button" class="btn" onclick="closeEdit()">Abbrechen</button><button class="btn on">Übernehmen</button></div>
+  </form>
+</div>
+<style>
+.val{background:none;border:0;border-bottom:1px dashed var(--primary);color:var(--primary);font:inherit;font-weight:bold;cursor:pointer;padding:2px 0;min-height:28px}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;place-items:center;z-index:10;padding:16px}
+.modal{background:var(--panel);border:2px solid var(--border);border-radius:8px;padding:16px;width:min(320px,100%);color:var(--bold);box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.modal h3{margin:0 0 12px;font-size:1rem}
+.modal input,.modal select{font-size:16px;padding:8px;border-radius:4px;border:1px solid var(--border);background:var(--bg);color:var(--bold);min-height:42px}
+.modal input{flex:1;width:0}
+</style>
+
+<style>
+.eq{background:var(--eqbg);color:var(--eqtext);border-radius:6px;padding:10px 14px;font-family:"Courier New",Courier,monospace;font-size:.88rem;line-height:1.45;box-shadow:inset 0 0 6px rgba(0,0,0,.3)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.blk{background:rgba(255,255,255,.03);padding:8px;border-radius:4px;border-left:4px solid var(--b)}
+.blk b.t{color:var(--b);display:block;margin-bottom:3px;font-family:-apple-system,"Segoe UI",sans-serif}
+.big{font-size:1.15rem;color:#eee8d5;font-weight:bold}
+.meter{height:8px;border-radius:4px;background:rgba(255,255,255,.08);margin-top:5px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--b);width:0}
+#explain{margin-top:10px;font-family:-apple-system,"Segoe UI",sans-serif;font-size:.92rem;line-height:1.5;color:#eee8d5}
+.plotwrap{position:relative;height:220px}
+#plot{position:absolute;inset:0;width:100%;height:100%}
+</style>
+<div class="main" style="margin-top:10px">
+  <div class="eq">
+    <div class="grid">
+      <div class="blk" style="--b:var(--volt)"><b class="t">Spannung am Kondensator</b><span class="big" id="oU">0.00 V</span> <span id="oU0"></span><div class="meter"><i id="mU"></i></div></div>
+      <div class="blk" style="--b:var(--curr)"><b class="t">Ladestrom</b><span class="big" id="oI">0 mA</span><div id="oTau"></div></div>
+      <div class="blk" style="--b:var(--el)"><b class="t">Ladung Q = C · U</b><span class="big" id="oQ">0 mC</span><div id="oN"></div></div>
+      <div class="blk" style="--b:var(--field)"><b class="t">Feldstärke E = U / l</b><span class="big" id="oE">0 V/m</span><div>l = 1 cm (Plattenabstand)</div><div class="meter"><i id="mE"></i></div></div>
+    </div>
+    <div id="explain"></div>
+  </div>
+  <div class="card">
+    <div style="font-weight:bold;color:var(--bold);font-size:.9rem;padding:2px 4px 6px">Verlauf: <span style="color:var(--volt)">u<sub>C</sub>(t)</span> und <span style="color:var(--curr)">i(t)</span></div>
+    <div class="view plotwrap"><svg id="plot"></svg></div>
+  </div>
+</div>
+
+<script>
+{
+const NS='http://www.w3.org/2000/svg';
+const ROWS=14, L_GAP=0.01, E_CH=1.602e-19, TAU0=0.35;
+let ioff=0;
+let tab=0, sw='open', u=0, last=performance.now(), tPhase=0, uStart=0, offset=0, hist=[], frame=0;
+const $=id=>document.getElementById(id);
+const V={U:12,R:20e3,C:100e-6};
+const P={U:()=>V.U, R:()=>V.R, C:()=>V.C};
+const UM=()=>Math.max(24,V.U);                    // Skala für Plattenladung, Feld und Diagramm
+// Logarithmische Regler: R 1 Ω … 10 MΩ, C 1 nF … 10 mF
+const SL={R:{f:x=>10**(x/100),g:v=>100*Math.log10(v)},C:{f:x=>10**(-9+x/100),g:v=>100*(Math.log10(v)+9)}};
+const PRE=[[1e6,'M'],[1e3,'k'],[1,''],[1e-3,'m'],[1e-6,'µ'],[1e-9,'n'],[1e-12,'p']];
+function si(v,u,d=3){if(!isFinite(v))return '—';if(v===0)return '0 '+u;const a=Math.abs(v);const[f,p]=PRE.find(([f])=>a>=f*0.9995)||PRE.at(-1);return +(v/f).toPrecision(d)+' '+p+u}
+const hasR=()=>tab===1;
+const tauReal=()=>hasR()?P.R()*P.C():0;
+// Animations-τ: ohne R feste Zeitlupe; mit R logarithmisch auf 0.4 … 8 s abgebildet (1 ns … 1000 s)
+const tau=()=>{if(!hasR())return TAU0;const lt=Math.min(3,Math.max(-9,Math.log10(tauReal())));return 0.4*20**((lt+9)/12)};
+const tScale=()=>hasR()?tauReal()/tau():0;          // echte Zeit pro Animationssekunde
+const target=()=>sw==='charge'?P.U():sw==='discharge'?0:u;
+
+window.toggleTheme=()=>{const b=document.body;b.dataset.theme=b.dataset.theme==='light'?'dark':'light';drawPlot()};
+window.setTab=n=>{tab=n;$('tab0').classList.toggle('active',n===0);$('tab1').classList.toggle('active',n===1);
+  $('wrapR').style.display=n?'':'none';reset()};
+window.setSwitch=s=>{sw=s;newPhase()};
+window.reset=()=>{u=0;sw='open';dL=0;dR=0;trav=[];newPhase()};
+function newPhase(){tPhase=0;uStart=u;hist=[];
+  $('bCharge').classList.toggle('on',sw==='charge');$('bOpen').classList.toggle('on',sw==='open');$('bDis').classList.toggle('on',sw==='discharge');}
+function changed(){labels();if(sw!=='open')newPhase();drawPlot()}
+$('sU').addEventListener('input',()=>{V.U=+$('sU').value;changed()});
+['R','C'].forEach(k=>$('s'+k).addEventListener('input',()=>{V[k]=+SL[k].f(+$('s'+k).value).toPrecision(2);changed()}));
+function labels(){$('vU').textContent=si(V.U,'V');$('vR').textContent=si(V.R,'Ω');$('vC').textContent=si(V.C,'F');
+  $('sU').value=V.U;$('sR').value=SL.R.g(V.R);$('sC').value=SL.C.g(V.C)}
+// Eingabe-Dialog für individuelle Werte
+const UNITS={U:[['mV',1e-3],['V',1],['kV',1e3]],R:[['Ω',1],['kΩ',1e3],['MΩ',1e6]],C:[['pF',1e-12],['nF',1e-9],['µF',1e-6],['mF',1e-3]]};
+const LIM={U:[0.1,1000,'0.1 V … 1000 V'],R:[0.1,1e8,'0.1 Ω … 100 MΩ'],C:[1e-12,1,'1 pF … 1 F']};
+const NAME={U:'Quellenspannung U₀',R:'Widerstand R',C:'Kapazität C'};
+let edKey='U';
+window.openEdit=k=>{edKey=k;$('mTitle').textContent=NAME[k]+' eingeben';
+  const us=UNITS[k],v=V[k];let best=us[0];us.forEach(u=>{if(v>=u[1]*0.9995)best=u});
+  $('mUnit').innerHTML=us.map(([n,f])=>`<option value="${f}"${n===best[0]?' selected':''}>${n}</option>`).join('');
+  $('mVal').value=+(v/best[1]).toPrecision(4);$('mHint').textContent='Erlaubt: '+LIM[k][2];
+  $('ov').style.display='grid';$('mVal').focus();$('mVal').select()};
+window.closeEdit=()=>{$('ov').style.display='none'};
+$('mform').addEventListener('submit',e=>{e.preventDefault();
+  const v=parseFloat($('mVal').value)*+$('mUnit').value,[lo,hi]=LIM[edKey];
+  if(!(v>=lo&&v<=hi)){$('mHint').textContent='Bitte einen Wert zwischen '+LIM[edKey][2]+' eingeben.';return}
+  V[edKey]=v;closeEdit();changed()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeEdit()});
+
+/* ---------- Schaltung ---------- */
+const svg=$('circ');
+function el(tag,a,p=svg){const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e}
+function txt(x,y,s,a={},p=svg){const t=el('text',{x,y,'font-size':12,'font-weight':'bold',fill:'var(--bold)',...a},p);t.innerHTML=s;return t}
+const PL={x:250,w:40}, PR={x:430,w:40}, YT=60, YB=340, YW=220, XL=150, XR=570, YBAT=410, YBY=472;
+let dL=0, dR=0, trav=[];   // Löcher links, Überschuss-Elektronen rechts, wandernde Elektronen
+const rowY=r=>YT+16+r*((YB-YT-32)/(ROWS-1));
+const order=[...Array(ROWS).keys()].sort((a,b)=>Math.abs(a-6.5)-Math.abs(b-6.5));
+let layer={};
+function build(){
+  svg.innerHTML='';
+  const d=el('defs',{});
+  [['aV','var(--volt)'],['aC','var(--curr)'],['aF','var(--field)'],['aT','var(--bold)']].forEach(([id,c])=>{
+    const m=el('marker',{id,viewBox:'0 0 10 10',refX:6,refY:5,markerWidth:5,markerHeight:5,orient:'auto-start-reverse'},d);
+    el('path',{d:'M0 0L10 5L0 10z',fill:c},m)});
+  const w={stroke:'var(--bold)','stroke-width':2,fill:'none','stroke-linecap':'round'};
+  // Leitungen wie Skizze: Platten seitlich angeschlossen, Quelle unten
+  el('polyline',{points:`${PL.x},${YW} ${XL},${YW} ${XL},${YBAT}`,...w});
+  el('polyline',{points:`190,${YBAT} 352,${YBAT}`,...w});
+  el('polyline',{points:`368,${YBAT} ${XR},${YBAT} ${XR},${YW} ${PR.x+PR.w},${YW}`,...w});
+  el('polyline',{points:`190,${YBY} ${XR},${YBY} ${XR},${YBAT}`,...w,opacity:.75});
+  el('circle',{cx:XR,cy:YBAT,r:4,fill:'var(--bold)'});
+  txt(330,YBY+16,'Entlade-Zweig',{'font-size':10,fill:'var(--text)','font-weight':'normal'});
+  // Quelle
+  el('line',{x1:352,y1:YBAT-18,x2:352,y2:YBAT+18,stroke:'var(--bold)','stroke-width':2});
+  el('line',{x1:368,y1:YBAT-9,x2:368,y2:YBAT+9,stroke:'var(--bold)','stroke-width':5});
+  txt(346,YBAT-24,'+',{'font-size':15,fill:'var(--ion)','text-anchor':'middle'});txt(374,YBAT-24,'−',{'font-size':15,fill:'var(--el)','text-anchor':'middle'});
+  // Ladungen an den Polen der Quelle: Pluspol = Elektronenmangel, Minuspol = Elektronenüberschuss
+  const bq=el('g',{});
+  [YBAT-11,YBAT+11].forEach(y=>{charge(bq,341,y,1);charge(bq,379,y,-1)});
+  const halo={stroke:'var(--bg)','stroke-width':4,'paint-order':'stroke','stroke-linejoin':'round','font-size':11};
+  txt(330,YBAT-24,'Elektronenmangel',{...halo,fill:'var(--ion)','text-anchor':'end'});
+  txt(330,YBAT-11,'zieht Elektronen an',{...halo,fill:'var(--bold)','font-weight':'normal','text-anchor':'end'});
+  txt(390,YBAT-24,'Elektronenüberschuss',{...halo,fill:'var(--el)'});
+  txt(390,YBAT-11,'drückt Elektronen weg',{...halo,fill:'var(--bold)','font-weight':'normal'});
+  el('path',{d:`M325 ${YBAT+30} L395 ${YBAT+30}`,stroke:'var(--volt)','stroke-width':1.8,'marker-end':'url(#aV)'});
+  layer.u0=txt(360,YBAT+46,'',{fill:'var(--volt)','text-anchor':'middle',class:'clk',onclick:"openEdit('U')"});
+  // Schalter
+  el('circle',{cx:XL,cy:YBAT,r:4,fill:'var(--bold)'});
+  el('circle',{cx:190,cy:YBAT,r:3.5,fill:'var(--bg)',stroke:'var(--bold)','stroke-width':1.5});
+  el('circle',{cx:190,cy:YBY,r:3.5,fill:'var(--bg)',stroke:'var(--bold)','stroke-width':1.5});
+  el('polyline',{points:`${XL},${YBAT} ${XL},${YBY-20} 190,${YBY}`,stroke:'transparent',fill:'none'});
+  layer.blade=el('line',{stroke:'var(--bold)','stroke-width':2.5,'stroke-linecap':'round'});
+  txt(XL-8,YBAT+4,'S',{'text-anchor':'end'});
+  // Widerstand
+  if(hasR()){el('rect',{x:XL-10,y:265,width:20,height:50,fill:'var(--bg)',stroke:'var(--bold)','stroke-width':2});
+    layer.rl=txt(XL-16,294,'',{'text-anchor':'end',class:'clk',onclick:"openEdit('R')"});}
+  // Platten
+  layer.field=el('g',{});
+  [PL,PR].forEach(p=>el('rect',{x:p.x,y:YT,width:p.w,height:YB-YT,fill:'var(--panel)',stroke:'var(--bold)','stroke-width':1.5}));
+  txt(360,YT-34,'Metallplatten',{'text-anchor':'middle','font-style':'italic','font-weight':'normal',fill:'var(--text)'});
+  el('polyline',{points:`318,${YT-38} 270,${YT-38} 270,${YT-4}`,stroke:'var(--text)',fill:'none','marker-end':'url(#aT)'});
+  el('polyline',{points:`402,${YT-38} 450,${YT-38} 450,${YT-4}`,stroke:'var(--text)',fill:'none','marker-end':'url(#aT)'});
+  layer.ucArrow=el('path',{d:`M296 ${YB+16} L424 ${YB+16}`,stroke:'var(--volt)','stroke-width':1.8,'marker-end':'url(#aV)'});
+  layer.uc=txt(360,YB+32,'',{fill:'var(--volt)','text-anchor':'middle'});
+  layer.qL=txt(PL.x-8,YT+14,'',{'text-anchor':'end','font-size':20});
+  layer.qR=txt(PR.x+PR.w+8,YT+14,'',{'font-size':20});
+  layer.mL=txt(PL.x-8,YT+34,'Elektronen-<tspan x="'+(PL.x-8)+'" dy="12">mangel</tspan>',{'text-anchor':'end','font-size':10,fill:'var(--ion)'});
+  layer.mR=txt(PR.x+PR.w+8,YT+34,'Elektronen-<tspan x="'+(PR.x+PR.w+8)+'" dy="12">überschuss</tspan>',{'font-size':10,fill:'var(--el)'});
+  layer.charges=el('g',{});
+  layer.iFlow=el('g',{});
+  layer.dots=el('g',{});
+  layer.iArrow=el('g',{});
+}
+function charge(g,x,y,sign,glow){
+  if(glow)el('circle',{cx:x,cy:y,r:10,fill:'var(--el)',opacity:.35},g);
+  el('circle',{cx:x,cy:y,r:5.5,fill:sign>0?'var(--ion)':'var(--el)'},g);
+  el('text',{x,y:y+3.5,'text-anchor':'middle','font-size':10,'font-weight':'bold',fill:'#fff'},g).textContent=sign>0?'+':'−';
+}
+// Elektronenpfade (Richtung der Elektronenbewegung)
+const pathCharge=[[PL.x,YW],[XL,YW],[XL,YBAT],[XR,YBAT],[XR,YW],[PR.x+PR.w,YW]];
+const pathDis=[[PR.x+PR.w,YW],[XR,YW],[XR,YBY],[190,YBY],[XL,YBAT],[XL,YW],[PL.x,YW]];
+let path=pathCharge;
+function along(pts,s){for(let i=1;i<pts.length;i++){const[a,b]=[pts[i-1],pts[i]],l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(s<=l)return[a[0]+(b[0]-a[0])*s/l,a[1]+(b[1]-a[1])*s/l];s-=l}return pts.at(-1)}
+const plen=pts=>pts.slice(1).reduce((a,p,i)=>a+Math.hypot(p[0]-pts[i][0],p[1]-pts[i][1]),0);
+
+function render(iNorm){
+  const U0=P.U(), k=Math.round(ROWS*u/UM());
+  // Schalterstellung
+  const bl={open:[182,YBAT-26],charge:[187,YBAT],discharge:[187,YBY-3]}[sw];
+  Object.entries({x1:XL,y1:YBAT,x2:bl[0],y2:bl[1]}).forEach(([a,v])=>layer.blade.setAttribute(a,v));
+  layer.u0.innerHTML=`U<tspan dy="3" font-size="9">0</tspan><tspan dy="-3"> = ${si(U0,'V')}</tspan>`;
+  if(layer.rl)layer.rl.textContent='R = '+si(V.R,'Ω');
+  layer.uc.innerHTML=`U<tspan dy="3" font-size="9">C</tspan><tspan dy="-3"> = ${u.toFixed(2)} V</tspan>`;
+  layer.ucArrow.style.opacity=.25+.75*Math.min(1,u/U0);
+  layer.qL.textContent=dL?'+':'';layer.qR.textContent=dR?'−':'';
+  layer.qL.setAttribute('fill','var(--ion)');layer.qR.setAttribute('fill','var(--el)');
+  // Ladungen auf den Platten: links nur Elektronenlöcher (+), rechts nur Überschuss-Elektronen (−)
+  const g=layer.charges;g.innerHTML='';
+  order.slice(0,dL).forEach(r=>charge(g,PL.x+20,rowY(r),1));
+  order.slice(0,dR).forEach(r=>charge(g,PR.x+20,rowY(r),-1));
+  layer.mL.style.opacity=dL?1:0;layer.mR.style.opacity=dR?1:0;
+  // einzeln wandernde Elektronen (hervorgehoben)
+  trav.forEach(t=>{const[x,y]=along(t.pts,t.s);charge(g,x,y,-1,true)});
+  // Feldlinien: Dichte ∝ E
+  const f=layer.field;f.innerHTML='';
+  const n=Math.round(12*u/UM());
+  for(let j=0;j<n;j++){const y=YT+20+(j+.5)*(YB-YT-40)/n;
+    el('line',{x1:PL.x+PL.w+4,y1:y,x2:PR.x-6,y2:y,stroke:'var(--field)','stroke-width':1.6,opacity:.85,'marker-end':'url(#aF)'},f);}
+  // wandernde Leitungselektronen
+  const dg=layer.dots;dg.innerHTML='';const L=plen(path),sp=22;
+  for(let s=((offset%sp)+sp)%sp;s<L;s+=sp){const[x,y]=along(path,s);
+    if(y===YBAT&&x>344&&x<376)continue;
+    el('circle',{cx:x,cy:y,r:2.5,fill:'var(--el)',opacity:.4},dg);}
+  // Strompfeil (technische Richtung: entgegen den Elektronen)
+  const ig=layer.iArrow,fg=layer.iFlow;ig.innerHTML='';fg.innerHTML='';
+  if($('techI').checked&&sw!=='open'&&Math.abs(iNorm)>0.004){
+    // technische Stromrichtung = Gegenrichtung der Elektronen: Laden von + über die linke Platte … zur rechten Platte → −
+    const tp=[...path].reverse(), Lt=plen(tp), op=0.35+0.65*Math.min(1,Math.abs(iNorm));
+    el('polyline',{points:tp.map(q=>q.join(',')).join(' '),fill:'none',stroke:'var(--curr)','stroke-width':4,
+      'stroke-dasharray':'14 10','stroke-dashoffset':-ioff,opacity:op*0.8,'stroke-linecap':'round'},fg);
+    [0.1,0.3,0.5,0.7,0.9].forEach(fr=>{const[a,b]=along(tp,fr*Lt),[c,d]=along(tp,fr*Lt+16);
+      el('line',{x1:a,y1:b,x2:c,y2:d,stroke:'var(--curr)','stroke-width':3,opacity:op,'marker-end':'url(#aC)'},ig)});
+    const iv=hasR()?si(Math.abs(target()-u)/V.R,'A'):'→ ∞';
+    txt(200,YW-14,'I = '+iv,{fill:'var(--curr)','text-anchor':'middle',stroke:'var(--bg)','stroke-width':4,'paint-order':'stroke'},ig);
+  }
+}
+
+/* ---------- Anzeige ---------- */
+function sci(x){if(x<1)return'0';const e=Math.floor(Math.log10(x));return`${(x/10**e).toFixed(1)}·10<sup>${e}</sup>`}
+function readout(iNorm){
+  const U0=P.U(),C=P.C(),T=target(),Q=C*u,E=u/L_GAP;
+  $('oU').textContent=u.toFixed(2)+' V';$('oU0').textContent=`von U₀ = ${si(U0,'V')}`;
+  $('mU').style.width=(100*u/UM())+'%';
+  const flowing=Math.abs(T-u)>0.01&&sw!=='open';
+  if(hasR()){const i=(T-u)/P.R(),f=tau()/tauReal();$('oI').textContent=si(flowing?i:0,'A');
+    $('oTau').innerHTML=`τ = R·C = ${si(tauReal(),'s')} · Start: I = U₀/R = ${si(U0/V.R,'A')}<br>Animation: ${Math.abs(f-1)<0.05?'Echtzeit':(f>1?'Zeitlupe ×':'Zeitraffer ×')+Number((f>1?f:1/f).toPrecision(2)).toLocaleString('de-CH')}`;}
+  else{$('oI').textContent=flowing?'sehr gross (→ ∞)':'0 A';
+    $('oTau').innerHTML='τ = R·C ≈ 0 s (Anzeige in Zeitlupe)';}
+  $('oQ').textContent=si(Q,'C');
+  $('oN').innerHTML=`≈ ${sci(Q/E_CH)} Elektronen verschoben`;
+  $('oE').textContent=si(E,'V/m');
+  $('mE').style.width=(100*u/UM())+'%';
+  let s;
+  if(sw==='open')s=u<0.01?'Schalter offen, Kondensator ungeladen: Beide Platten sind neutral – kein Elektronenmangel, kein Überschuss, kein Feld. Die Quelle hat dagegen schon getrennte Ladungen: Am Pluspol fehlen Elektronen, am Minuspol sind zu viele.'
+    :`Schalter offen: Die Ladung bleibt gespeichert. U<sub>C</sub> = ${u.toFixed(2)} V, das Feld zwischen den Platten bleibt bestehen.`;
+  else if(sw==='charge')s=flowing?(hasR()
+      ?`Laden über R: Der Pluspol (Elektronenmangel) zieht Elektronen aus der linken Platte – zurück bleiben Elektronenlöcher, die Platte wird positiv. Gleichzeitig drückt der Minuspol (Elektronenüberschuss) gleich viele Elektronen auf die rechte Platte – sie wird negativ. Je höher U<sub>C</sub>, desto stärker drückt der Kondensator dagegen – der Strom I = (U₀ − U<sub>C</sub>)/R wird immer kleiner. Nach etwa 5τ = ${si(5*tauReal(),'s')} ist der Kondensator praktisch voll.`
+      :'Laden ohne Widerstand: Nichts bremst die Elektronen – der Pluspol saugt sie schlagartig aus der linken Platte (Löcher, +), der Minuspol drückt sie auf die rechte Platte (Überschuss, −). Der Strom ist eine sehr hohe, sehr kurze Spitze (nur durch Leitungs- und Innenwiderstand begrenzt). U<sub>C</sub> springt praktisch sofort auf U₀.')
+    :`Geladen: U<sub>C</sub> = U₀ = ${si(U0,'V')}. Kondensatorspannung und Quellenspannung heben sich auf, es fliesst kein Strom mehr. Feldstärke E = U/l = ${si(U0/L_GAP,'V/m')}. Links nur Elektronenmangel (+), rechts nur Elektronenüberschuss (−). Höhere Spannung → mehr verschobene Elektronen → dichtere Feldlinien.`;
+  else s=flowing?(hasR()
+      ?'Entladen über R: Die überzähligen Elektronen der rechten Platte fliessen über den Entlade-Zweig zurück und füllen die Elektronenlöcher der linken Platte. Der Strom (orange) fliesst jetzt in Gegenrichtung, Spannung und Feld nehmen ab.'
+      :'Entladen ohne Widerstand: Kurzschluss – die Elektronen strömen schlagartig zurück, ein kurzer, heftiger Stromstoss (in der Praxis ein Funke).')
+    :'Entladen: Beide Platten sind wieder neutral, U<sub>C</sub> = 0 V, kein Feld mehr.';
+  $('explain').innerHTML=s;
+}
+
+/* ---------- Verlauf ---------- */
+const plot=$('plot');
+function drawPlot(){
+  const W=plot.clientWidth,H=plot.clientHeight;if(!W)return;
+  const m={l:40,r:44,t:12,b:26},w=W-m.l-m.r,h=H-m.t-m.b;
+  const tMax=Math.max(5*tau(),hist.length?hist.at(-1).t:0,0.5);
+  const X=t=>m.l+w*t/tMax, Yu=v=>m.t+h*(1-v/UM()), Yi=v=>m.t+h*(1-v);
+  let s=`<rect x="${m.l}" y="${m.t}" width="${w}" height="${h}" fill="none" stroke="var(--border)"/>`;
+  const um=UM();[0,.25,.5,.75,1].map(f=>+(f*um).toPrecision(3)).forEach(v=>s+=`<line x1="${m.l}" x2="${m.l+w}" y1="${Yu(v)}" y2="${Yu(v)}" stroke="var(--border)" opacity=".3"/><text x="${m.l-5}" y="${Yu(v)+4}" font-size="11" text-anchor="end" fill="var(--volt)">${v}</text>`);
+  s+=`<text x="${m.l-5}" y="${m.t-1}" font-size="10" text-anchor="end" fill="var(--volt)">V</text>`;
+  s+=`<text x="${m.l+w+5}" y="${m.t+9}" font-size="10" fill="var(--curr)">I max</text><text x="${m.l+w+5}" y="${m.t+h}" font-size="10" fill="var(--curr)">0</text>`;
+  for(let k=0;k<=4;k++){const t=tMax*k/4;s+=`<text x="${X(t)}" y="${H-8}" font-size="11" text-anchor="middle" fill="var(--text)">${hasR()?si(t*tScale(),'s',2):k?'':'Zeitlupe, τ ≈ 0'}</text>`}
+  if(hasR()&&W>420)for(let k=1;k<=5;k++){const x=X(k*tau());if(x<m.l+w)s+=`<line x1="${x}" x2="${x}" y1="${m.t}" y2="${m.t+h}" stroke="var(--border)" stroke-dasharray="3 4" opacity=".6"/><text x="${x+3}" y="${m.t+h-4}" font-size="10" fill="var(--text)">${k}τ</text>`}
+  if(hasR())s+=`<line x1="${m.l}" x2="${m.l+w}" y1="${Yu(P.U()*0.632)}" y2="${Yu(P.U()*0.632)}" stroke="var(--volt)" stroke-dasharray="2 4" opacity=".6"/><text x="${m.l+4}" y="${Yu(P.U()*0.632)-4}" font-size="10" fill="var(--volt)">63 % bei t = τ</text>`;
+  if(hist.length>1){
+    s+=`<polyline fill="none" stroke="var(--curr)" stroke-width="2" points="${hist.map(p=>X(p.t)+','+Yi(Math.abs(p.i))).join(' ')}"/>`;
+    s+=`<polyline fill="none" stroke="var(--volt)" stroke-width="2.4" points="${hist.map(p=>X(p.t)+','+Yu(p.u)).join(' ')}"/>`;
+  }else s+=`<text x="${m.l+w/2}" y="${m.t+h/2}" font-size="13" text-anchor="middle" fill="var(--text)">„Laden“ drücken, um die Kurve aufzuzeichnen</text>`;
+  plot.innerHTML=s;
+}
+const ro=new ResizeObserver(drawPlot);ro.observe(plot);
+
+/* ---------- Animation ---------- */
+function tick(now){
+  const dt=Math.min(0.05,(now-last)/1000);last=now;
+  const T=target(),tu=tau(),before=u;
+  if(sw!=='open'){u=T+(u-T)*Math.exp(-dt/tu);tPhase+=dt;if(Math.abs(u-T)<1e-4)u=T}
+  const span=Math.abs(T-uStart)||1, iNorm=sw==='open'?0:(T-u)/span;
+  // Driftgeschwindigkeit ∝ Strom; ohne R sehr schnell
+  path=sw==='discharge'?pathDis:pathCharge;
+  const v=sw==='open'?0:Math.min(900,Math.abs(before-u)/dt*24/UM()*90*(hasR()?Math.sqrt(2/tu):0.6));
+  offset+=v*dt;ioff+=Math.max(v,sw==='open'?0:60*Math.abs(iNorm))*dt;
+  if(sw!=='open'&&(!hist.length||tPhase-hist.at(-1).t>0.02)&&tPhase<Math.max(5*tu,0.5)*1.4)
+    hist.push({t:tPhase,u,i:hasR()?iNorm*Math.abs(T-uStart)/(P.U()||1):iNorm});
+  // einzelne Elektronen losschicken, bis die Plattenladung zu U_C passt
+  const k=Math.round(ROWS*u/UM()), tv=hasR()?240:900;
+  while(sw==='charge'&&dL<k){const r=order[dL++];
+    // ein Elektron verlässt die linke Platte → Loch; es läuft zum Pluspol
+    trav.push({pts:[[PL.x+20,rowY(r)],[PL.x,YW],[XL,YW],[XL,YBAT],[190,YBAT],[341,YBAT]],s:0});
+    // gleichzeitig schiebt der Minuspol ein Elektron auf die rechte Platte
+    trav.push({pts:[[379,YBAT],[XR,YBAT],[XR,YW],[PR.x+PR.w,YW],[PR.x+20,rowY(r)]],s:0,onEnd:()=>dR++});}
+  while(sw==='discharge'&&dR>k){const r=order[--dR];
+    // Überschuss-Elektron läuft über den Entlade-Zweig zurück und füllt ein Loch
+    trav.push({pts:[[PR.x+20,rowY(r)],[PR.x+PR.w,YW],[XR,YW],[XR,YBY],[190,YBY],[XL,YBAT],[XL,YW],[PL.x,YW],[PL.x+20,rowY(order[Math.max(0,dL-1-trav.filter(t=>t.fill).length)])]],s:0,fill:true,onEnd:()=>{dL=Math.max(0,dL-1)}});}
+  trav.forEach(t=>{t.len??=plen(t.pts);t.s+=tv*dt;if(t.s>=t.len){t.done=true;t.onEnd&&t.onEnd()}});
+  trav=trav.filter(t=>!t.done);
+  render(iNorm);readout(iNorm);
+  if(++frame%3===0)drawPlot();
+  requestAnimationFrame(tick);
+}
+
+labels();setTab(0);build();
+const _setTab=window.setTab;window.setTab=n=>{_setTab(n);build();drawPlot()};
+requestAnimationFrame(t=>{last=t;tick(t)});
+}
+</script>
+</body>
+</html>
